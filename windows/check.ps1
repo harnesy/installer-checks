@@ -6,10 +6,12 @@
 #             install again on the kept data
 #   released: the public release installed by harnsy.dev's install.ps1, then
 #             updated by the setup file
+#   update:   an earlier public release updates itself to the latest one
+#             (harnsy update), and stays the build of this processor
 #   repair:   a first install whose harnsy does not start is no success; a
 #             harnsy that is stopped or lost its service is repaired
 # Files of somebody else in harnsy's folder stay all the way.
-param([Parameter(Mandatory)][string]$Dir, [ValidateSet('chain', 'released', 'repair')][string]$Case = 'chain')
+param([Parameter(Mandatory)][string]$Dir, [ValidateSet('chain', 'released', 'repair', 'update')][string]$Case = 'chain')
 $ErrorActionPreference = 'Stop'
 $Dir = (Resolve-Path $Dir).Path
 $root = Join-Path $env:LOCALAPPDATA 'harnsy'
@@ -46,11 +48,14 @@ function Setup($n) {
     else { Need ($told -eq '') 'a success said something' }
     $p.ExitCode
 }
+function Processor {
+    $b = [IO.File]::ReadAllBytes($exe); $m = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 60) + 4)
+    @{ 0x8664 = 'amd64'; 0xAA64 = 'arm64' }[[int]$m]
+}
 function Installed($v) {
     WaitVersion $v
     Need ((& $exe version | Select-Object -First 1) -match [regex]::Escape($v)) "the installed harnsy.exe is not $v"
-    $b = [IO.File]::ReadAllBytes($exe); $m = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 60) + 4)
-    Write-Host "the installed harnsy.exe is $(@{ 0x8664 = 'amd64'; 0xAA64 = 'arm64' }[[int]$m])"
+    Write-Host "the installed harnsy.exe is $(Processor)"
     Need ((Invoke-WebRequest "$here/" -UseBasicParsing).StatusCode -eq 200) 'the dashboard does not answer 200'
     Need ((Get-ItemProperty $apps).DisplayVersion -eq $v) "Apps & features says $((Get-ItemProperty $apps).DisplayVersion), not $v"
     $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
@@ -119,6 +124,27 @@ try {
         Step "a failed update goes back"
         Need ((Setup 3) -ne 0) 'a release whose harnsy does not start was taken'
         Installed 'v99.0.1-check'; Kept
+        Passed
+        exit 0
+    }
+    if ($Case -eq 'update') {
+        Step 'an earlier public release, by install.ps1'
+        $env:HARNSY_VERSION = 'v0.11.0'
+        $env:HARNSY_INSTALL_ARGS = '--first-run --allow-older'
+        Invoke-RestMethod https://harnsy.dev/install.ps1 -OutFile "$env:TEMP\install.ps1"
+        & "$env:TEMP\install.ps1" *>&1 | Say
+        Remove-Item Env:HARNSY_VERSION, Env:HARNSY_INSTALL_ARGS, Env:HARNSY_ALLOW_OLDER -ErrorAction SilentlyContinue
+        WaitVersion 'v0.11.0'
+        $was = Processor
+        Step 'it updates itself to the latest one'
+        & $exe update --yes | Say
+        Need ($LASTEXITCODE -eq 0) "harnsy update ended with $LASTEXITCODE"
+        $latest = (Invoke-RestMethod https://api.github.com/repos/harnesy/app/releases/latest).tag_name
+        WaitVersion $latest
+        Step 'and stays the build of this processor'
+        $want = if ($os.OSArchitecture -match 'ARM') { 'arm64' } else { 'amd64' }
+        Write-Host "before $was, after $(Processor), this Windows wants $want"
+        Need ($was -eq $want -and (Processor) -eq $want) 'the build is of another processor'
         Passed
         exit 0
     }

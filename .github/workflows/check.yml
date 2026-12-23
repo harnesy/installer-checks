@@ -3,14 +3,17 @@ on:
   workflow_dispatch:
     inputs:
       packages:
-        description: The release that holds the packages
-        required: true
+        description: The release that holds the packages (none for the case «update»)
+        default: ''
       mac:
         type: boolean
         default: true
       windows:
         type: boolean
         default: true
+      cases:
+        description: The checks on Windows, a JSON list
+        default: '["chain", "released", "repair", "update", "windows"]'
       macs:
         description: Kinds of Macs, a JSON list
         default: '["macos-26", "macos-26-intel"]'
@@ -62,7 +65,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [windows-latest, windows-11-arm]
-        case: [chain, released, repair, windows]
+        case: ${{ fromJSON(inputs.cases) }}
         exclude: # a first-run screen of Windows covers the desktop there
           - { runner: windows-11-arm, case: windows }
     runs-on: ${{ matrix.runner }}
@@ -72,6 +75,7 @@ jobs:
         with:
           persist-credentials: false
       - name: open the packages
+        if: matrix.case != 'update' # the public releases alone
         shell: bash
         run: bash open.sh windows
         env: *open
@@ -80,6 +84,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory report | Out-Null
+          New-Item -ItemType Directory -Force packages | Out-Null
           ./windows/check.ps1 -Dir packages -Case ${{ matrix.case }} *> report/log.txt
           exit $LASTEXITCODE
       - name: the windows, by the keyboard

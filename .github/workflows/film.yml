@@ -1,0 +1,59 @@
+# Installs harnsy the way a person does, by the mouse, and records the screen:
+# to see each window as people see it. The recording leaves encrypted.
+name: film
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: The release that holds the package
+        required: true
+      mac:
+        default: macos-26
+      languages:
+        description: Languages of the Mac, a JSON list
+        default: '["en", "ru"]'
+permissions:
+  contents: read
+jobs:
+  film:
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(inputs.languages) }}
+    runs-on: ${{ inputs.mac }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: open the package
+        shell: bash
+        run: bash open.sh film
+        env:
+          PACKAGES: ${{ inputs.packages }}
+          PACKAGES_KEY: ${{ secrets.PACKAGES_KEY }}
+          GH_TOKEN: ${{ github.token }}
+      - name: install by the mouse, recorded
+        shell: bash
+        env:
+          UI: ${{ matrix.language }}
+        run: |
+          mkdir report
+          export DIR="$PWD/packages" PKG="$(cd packages && ls *.pkg)"
+          if bash packages/film.sh >report/run.txt 2>&1; then echo "PASS  installed by the mouse"; else echo "FAIL  installed by the mouse"; code=1; fi
+          sudo cp -R /Users/Shared/probe/out/. report/ 2>/dev/null
+          sudo chmod -R a+rwX report
+          exit ${code:-0}
+      - name: encrypt the recording
+        if: always()
+        shell: bash
+        run: bash seal.sh
+        env:
+          PACKAGES_KEY: ${{ secrets.PACKAGES_KEY }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: film-${{ matrix.language }}
+          path: report.enc
+          retention-days: 2
+          compression-level: 0
