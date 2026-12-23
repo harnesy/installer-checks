@@ -11,6 +11,9 @@ on:
       windows:
         type: boolean
         default: true
+      macs:
+        description: Kinds of Macs, a JSON list
+        default: '["macos-26", "macos-26-intel"]'
 permissions:
   contents: read
 jobs:
@@ -19,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-26-intel]
+        runner: ${{ fromJSON(inputs.macs) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -60,6 +63,8 @@ jobs:
       matrix:
         runner: [windows-latest, windows-11-arm]
         case: [chain, released, repair, windows]
+        exclude: # a first-run screen of Windows covers the desktop there
+          - { runner: windows-11-arm, case: windows }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:

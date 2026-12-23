@@ -1,0 +1,21 @@
+# Is a computer of this kind free now? One line, nothing else.
+name: hello
+on:
+  workflow_dispatch:
+    inputs:
+      runners:
+        description: Kinds of computers, a JSON list
+        default: '["macos-26", "macos-15", "macos-14"]'
+permissions:
+  contents: read
+jobs:
+  hello:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        run: uname -sm
