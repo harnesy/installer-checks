@@ -1,0 +1,99 @@
+name: check
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: The release that holds the packages
+        required: true
+      mac:
+        type: boolean
+        default: true
+      windows:
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  mac:
+    if: inputs.mac
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: open the packages
+        shell: bash
+        run: bash open.sh mac
+        env: &open
+          PACKAGES: ${{ inputs.packages }}
+          PACKAGES_KEY: ${{ secrets.PACKAGES_KEY }}
+          GH_TOKEN: ${{ github.token }}
+      - name: check
+        shell: bash
+        run: sh mac/check.sh packages report
+      - name: pictures of the pages
+        if: always()
+        shell: bash
+        run: sh mac/pages.sh packages report
+      - name: encrypt the report
+        if: always()
+        shell: bash
+        run: bash seal.sh
+        env: &seal
+          PACKAGES_KEY: ${{ secrets.PACKAGES_KEY }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: report-${{ matrix.runner }}
+          path: report.enc
+          retention-days: 3
+          compression-level: 0
+  windows:
+    if: inputs.windows
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm]
+        case: [chain, released, repair, windows]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: open the packages
+        shell: bash
+        run: bash open.sh windows
+        env: *open
+      - name: ${{ matrix.case }}
+        if: matrix.case != 'windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory report | Out-Null
+          ./windows/check.ps1 -Dir packages -Case ${{ matrix.case }} *> report/log.txt
+          exit $LASTEXITCODE
+      - name: the windows, by the keyboard
+        if: matrix.case == 'windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory report | Out-Null
+          ./packages/windows.ps1 -Dir packages -Out report *> report/log.txt
+          if ($LASTEXITCODE) { 'FAIL  the windows'; exit 1 }
+          'PASS  the windows'
+      - name: encrypt the report
+        if: always()
+        shell: bash
+        run: bash seal.sh
+        env: *seal
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: report-${{ matrix.runner }}-${{ matrix.case }}
+          path: report.enc
+          retention-days: 3
+          compression-level: 0
