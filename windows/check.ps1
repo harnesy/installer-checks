@@ -4,8 +4,8 @@
 #   chain:    a fresh install, the next version over it, the same again, a
 #             version whose harnsy does not start (it goes back), remove,
 #             install again on the kept data
-#   released: the public release installed by harnsy.dev's install.ps1, then
-#             updated by the setup file
+#   released: the public release installed by harnsy.dev's install.ps1; a setup
+#             file of a test build, signed by another key, is refused over it
 #   update:   an earlier public release updates itself to the latest one
 #             (harnsy update), and stays the build of this processor
 #   repair:   a first install whose harnsy does not start is no success; a
@@ -118,12 +118,13 @@ try {
         Write-Host "running: $old"
         Mark
         Foreign
-        Step 'the setup file updates it'
-        Need ((Setup 1) -eq 0) 'the installer failed'
-        Installed 'v99.0.1-check'; Kept
-        Step "a failed update goes back"
-        Need ((Setup 3) -ne 0) 'a release whose harnsy does not start was taken'
-        Installed 'v99.0.1-check'; Kept
+        Step 'a setup file of a test build is refused, the public release stays'
+        $was = (Get-FileHash $exe).Hash
+        Need ((Setup 1) -ne 0) 'a test build was taken over a public release'
+        Need ((Get-Content $log -Raw -Encoding utf8) -match 'signature does not verify') 'refused, but not for its signature'
+        Need ((Get-FileHash $exe).Hash -eq $was) 'harnsy.exe was changed'
+        WaitVersion $old
+        Clean; Kept
         Passed
         exit 0
     }
@@ -185,6 +186,7 @@ try {
     Mark
     Step 'the next version over it, data kept'
     Need ((Setup 2) -eq 0) 'the update failed'
+    Need ((Get-Content $log -Raw -Encoding utf8) -match 'Signature OK') 'the signature was not checked first'
     Installed 'v99.0.2-check'; Kept
     Need (Test-Path (Join-Path $data 'update\prev\harnsy.exe')) 'the old build is not kept for a rollback'
     Step 'the same version again'
