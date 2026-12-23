@@ -15,6 +15,8 @@ FAIL for each step.
 - `mac/check.sh` — the macOS package, step by step
 - `mac/pages.sh` — pictures of its pages, light and dark
 - `windows/check.ps1` — the Windows setup file, step by step
+- `e2e` — harnsy's own scenarios on a Mac; the public log says PASS or FAIL by
+  number
 - `film` — the installation by the mouse, recorded; the recording is encrypted
 
 harnsy itself: <https://github.com/harnesy/app>.

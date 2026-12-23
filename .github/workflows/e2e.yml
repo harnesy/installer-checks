@@ -1,0 +1,56 @@
+# Runs harnsy's own scenarios on a Mac. By hand only. The build, the list of
+# scenarios and the report are encrypted; the log says PASS or FAIL by number.
+name: e2e
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: The release that holds the package
+        required: true
+      macs:
+        description: Kinds of Macs, a JSON list
+        default: '["macos-26"]'
+permissions:
+  contents: read
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.macs) }}
+    runs-on: ${{ matrix.runner }}
+    environment: e2e # its secret is given to the branch main alone
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: open the package
+        shell: bash
+        run: bash open.sh e2e
+        env:
+          PACKAGES: ${{ inputs.packages }}
+          PACKAGES_KEY: ${{ secrets.PACKAGES_KEY }}
+          GH_TOKEN: ${{ github.token }}
+      - name: scenarios
+        shell: bash
+        env:
+          OPENAI_KEY: ${{ secrets.E2E_OPENAI_KEY }}
+        run: |
+          mkdir report "$HOME/.e2e-secrets"
+          (umask 077; [ -z "$OPENAI_KEY" ] || printf %s "$OPENAI_KEY" > "$HOME/.e2e-secrets/openai-key")
+          unset OPENAI_KEY
+          E2E_SANDBOX=1 bash packages/mac.sh packages report 3>&1
+      - name: encrypt the report
+        if: always()
+        shell: bash
+        run: bash seal.sh
+        env:
+          PACKAGES_KEY: ${{ secrets.PACKAGES_KEY }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: report-${{ matrix.runner }}
+          path: report.enc
+          retention-days: 2
+          compression-level: 0
