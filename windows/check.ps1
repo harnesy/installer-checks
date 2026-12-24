@@ -110,7 +110,7 @@ try {
     if ($Case -eq 'released') {
         Step 'the public release, by install.ps1'
         $env:HARNSY_INSTALL_ARGS = '--first-run'
-        Invoke-RestMethod https://harnsy.dev/install.ps1 -OutFile "$env:TEMP\install.ps1"
+        Invoke-RestMethod -UserAgent harnsy-check https://harnsy.dev/install.ps1 -OutFile "$env:TEMP\install.ps1"
         & "$env:TEMP\install.ps1" *>&1 | Say
         $old = Version
         for ($i = 0; -not $old -and $i -lt 30; $i++) { Start-Sleep 2; $old = Version }
@@ -132,7 +132,7 @@ try {
         Step 'an earlier public release, by install.ps1'
         $env:HARNSY_VERSION = 'v0.11.0'
         $env:HARNSY_INSTALL_ARGS = '--first-run --allow-older'
-        Invoke-RestMethod https://harnsy.dev/install.ps1 -OutFile "$env:TEMP\install.ps1"
+        Invoke-RestMethod -UserAgent harnsy-check https://harnsy.dev/install.ps1 -OutFile "$env:TEMP\install.ps1"
         & "$env:TEMP\install.ps1" *>&1 | Say
         Remove-Item Env:HARNSY_VERSION, Env:HARNSY_INSTALL_ARGS, Env:HARNSY_ALLOW_OLDER -ErrorAction SilentlyContinue
         WaitVersion 'v0.11.0'
