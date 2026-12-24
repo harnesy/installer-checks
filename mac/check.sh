@@ -33,6 +33,30 @@ wait_version() {
     return 1
 }
 step() { passed; title=$*; echo; echo "== $*"; }
+# windows_of <pid>: the windows of a program that are on the screen, by size.
+cat >"${TMPDIR:-/tmp}/windows-of.swift" <<'SWIFT'
+import CoreGraphics
+let pid = Int(CommandLine.arguments[1])!
+let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+for w in all where w[kCGWindowOwnerPID as String] as? Int == pid {
+    let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+    let width = b["Width"] as? Int ?? 0, height = b["Height"] as? Int ?? 0
+    if width > 100 && height > 50 { print("window \(width)x\(height)") }
+}
+SWIFT
+swiftc -o "${TMPDIR:-/tmp}/windows-of" "${TMPDIR:-/tmp}/windows-of.swift" || fail "the check could not build its own tool"
+windows_of() { "${TMPDIR:-/tmp}/windows-of" "$1"; }
+# shown <pid>: waits up to 30 s for a window of the program.
+shown() {
+    s=0
+    while [ $s -lt 15 ]; do
+        w=$(windows_of "$1")
+        [ -z "$w" ] || { echo "seen after about $((s * 2)) s: $w"; return 0; }
+        sleep 2
+        s=$((s + 1))
+    done
+    return 1
+}
 passed() { [ -z "${title:-}" ] || echo "PASS  $title" >&3; }
 
 echo "$(sw_vers -productVersion) $(uname -m)"
@@ -107,6 +131,11 @@ launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
 rm -f "$HOME/Library/LaunchAgents/$label.plist"
 sleep 3
 [ -z "$(version)" ] || fail "the check could not stop harnsy"
+# First a message of the check's own: is one seen here at all?
+osascript -e 'display alert "check"' >/dev/null 2>&1 &
+own=$!
+shown "$own" || fail "the check sees no message, not even its own"
+kill "$own"; wait "$own" 2>/dev/null
 place="$HOME/.local/bin/harnsy"
 hand="$tmp/harnsy"
 cp "$place" "$hand"
@@ -123,9 +152,15 @@ for run in "$place" "$hand"; do
     tail -3 "$log" | grep -q "started by hand" || fail "refused for another reason"
     [ "$was" = "$(shasum "$place" 2>/dev/null)" ] || fail "the program file was replaced"
     kill -0 "$pid" 2>/dev/null || fail "the harnsy started by hand was stopped"
-    sleep 4
+    message=$(pgrep -n osascript) || fail "no message for the person"
+    seen=yes; shown "$message" || seen=no
+    sleep 1
     screencapture -x "$report/by-hand-$(basename "$(dirname "$run")").png" || echo "no picture"
-    pgrep -fl osascript || fail "no message for the person"
+    if [ $seen = no ]; then
+        ps -o pid,ppid,uid,stat,command -p "$message"
+        sudo -n launchctl procinfo "$message" 2>&1 | grep -iE 'session|asid|domain|manager|uid' | head -20
+        fail "the message for the person is not on the screen"
+    fi
     pkill osascript
     kill "$pid"; wait "$pid" 2>/dev/null
 done
