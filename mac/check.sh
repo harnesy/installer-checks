@@ -2,7 +2,8 @@
 # Installs harnsy's macOS package on a clean Mac, step by step: a release
 # whose harnsy does not start is no success; a fresh install; the next version
 # over it, data kept; the same again; a harnsy whose service is gone is
-# repaired; an update that fails goes back to the version before.
+# repaired; an update that fails goes back to the version before; a harnsy
+# started by hand is refused.
 # For the current user, as «Install for me only» does. The public log says PASS
 # or FAIL for each step, all the rest goes to <report>/log.txt.
 #
@@ -98,6 +99,39 @@ wait_version v99.0.2-check || fail "not rolled back: harnsy answers '$(version)'
 v=$("$HOME/.local/bin/harnsy" version 2>/dev/null | head -1)
 case "$v" in *v99.0.2-check*) ;; *) fail "the installed binary says '$v', not v99.0.2-check" ;; esac
 echo "rolled back to v99.0.2-check"
+
+step "a harnsy started by hand is refused"
+# With no service: from its own place, then from another folder with none
+# installed. Refused soon, no file replaced, the running one left alone.
+launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
+rm -f "$HOME/Library/LaunchAgents/$label.plist"
+sleep 3
+[ -z "$(version)" ] || fail "the check could not stop harnsy"
+place="$HOME/.local/bin/harnsy"
+hand="$tmp/harnsy"
+cp "$place" "$hand"
+for run in "$place" "$hand"; do
+    [ "$run" = "$place" ] || rm -f "$place"
+    was=$(shasum "$place" 2>/dev/null)
+    "$run" serve >"$report/by-hand.log" 2>&1 &
+    pid=$!
+    wait_version v99.0.2-check || fail "the harnsy started by hand does not answer"
+    began=$(date +%s)
+    if installer -pkg "$(pkg 3)" -target CurrentUserHomeDirectory; then fail "it said done"; fi
+    echo "refused after $(($(date +%s) - began)) s"
+    [ $(($(date +%s) - began)) -lt 60 ] || fail "it did not refuse at once"
+    tail -3 "$log" | grep -q "started by hand" || fail "refused for another reason"
+    [ "$was" = "$(shasum "$place" 2>/dev/null)" ] || fail "the program file was replaced"
+    kill -0 "$pid" 2>/dev/null || fail "the harnsy started by hand was stopped"
+    sleep 4
+    screencapture -x "$report/by-hand-$(basename "$(dirname "$run")").png" || echo "no picture"
+    pgrep -fl osascript || fail "no message for the person"
+    pkill osascript
+    kill "$pid"; wait "$pid" 2>/dev/null
+done
+# Stopped, it installs; the pages' pictures want the second version here.
+installer -pkg "$(pkg 2)" -target CurrentUserHomeDirectory || fail "stopped, the installer still refuses"
+wait_version v99.0.2-check || fail "not installed after it: harnsy answers '$(version)'"
 
 passed
 echo "== installer log"; cat "$log"
